@@ -51,7 +51,7 @@
         if (on) { timer = setInterval(tick, 200); tick(); } else { session = null; video = null; sent = ""; }
       } else if (m.k === "show" && window === top) CaptionBox.show(m);
       else if (session && m.key === session.key) {
-        if (m.k === "cue") addCue(m.cue);
+        if (m.k === "cue") { Object.assign(session.names, m.cue.names); addCue(m.cue); }
         else if (m.k === "status") { session.status = m.text; session.info = m.info || session.info; }
         else if (m.k === "resend") { session.sentFrags = new WeakSet(); session.cues = session.cues.filter((c) => c.final); }
       }
@@ -83,7 +83,7 @@
   }
 
   function openSession(src) {
-    session = { key: Math.random().toString(36).slice(2), src, cues: [], sentFrags: new WeakSet(), status: "", info: "" };
+    session = { key: Math.random().toString(36).slice(2), src, cues: [], names: {}, sentFrags: new WeakSet(), status: "", info: "" };
     const direct = /^(https?|data):/.test(src);
     session.ms = direct ? 0 : urls.get(src);
     if (video.mediaKeys) session.problem = "This video is copy-protected, so its audio can't be read.";
@@ -125,7 +125,8 @@
     render({
       status: session.problem || session.status,
       info: session.info,
-      lines: session.cues.filter((c) => c.start <= t + 0.2).slice(-60).map((c) => ({ id: c.id, text: c.text, rough: !c.final })),
+      // Names are looked up each time: "Man" becomes "Man 1" when a second man speaks.
+      lines: session.cues.filter((c) => c.start <= t + 0.2).slice(-60).map((c) => ({ id: c.id, text: c.text, voice: c.speaker, who: session.names[c.speaker] || "", rough: !c.final })),
     });
   }
 

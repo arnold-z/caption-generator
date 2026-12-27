@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 import websockets
 
 from engine import MODELS, Engine
+from speakers import Cast, Voices
 from speech import Stream, clean
 
 PORT = 47811
@@ -25,6 +26,7 @@ class Helper:
     def __init__(self, engine):
         self.engine = engine
         self.worker = ThreadPoolExecutor(1)  # speech model and voice detection share one thread
+        self.voices = None
         self.streams = {}
         self.message = "Starting..."
         self.ready = False
@@ -33,6 +35,14 @@ class Helper:
     def report(self, text):
         print(text, flush=True)
         self.message = text
+
+    @staticmethod
+    def load_voices():
+        try:
+            return Voices()
+        except Exception as e:  # captions matter more than names
+            print(f"Speaker names are off: {e}", flush=True)
+            return None
 
     async def serve_one(self, ws):
         stream = self.streams[ws] = Stream()
@@ -66,6 +76,7 @@ class Helper:
         self.engine.report = self.report
         try:
             await loop.run_in_executor(self.worker, self.engine.load)
+            self.voices = await loop.run_in_executor(self.worker, self.load_voices)
         except Exception as e:
             self.report(f"The speech model couldn't start: {e}")
             raise
@@ -101,17 +112,44 @@ class Helper:
                     pass
 
     def caption(self, s, now):
-        job = s.next_job(now)
+        waiting, s.waiting = s.waiting, None
+        if waiting and waiting[0] == s.cursor:
+            job, heard = waiting[1:]
+        else:
+            job, heard = s.next_job(now), None
         if job is None:
             return None
-        a, b, final, samples = job
+        a, b, final, audio = job
+        if self.voices and final and not heard and a < s.t + 1.5:
+            # The viewer is waiting: show the words now, and work out who said them next.
+            heard = self.hear(s, audio, a, b)
+            s.waiting = s.cursor, job, heard
+            return self.cue(s, a, b, False, None, heard), None
+
+        who = None
+        if self.voices:
+            s.cast = s.cast or Cast(self.voices)
+            who, turn = s.cast.first_speaker(audio.samples(a, b), audio.talking(a, b), may_add=final)
+            if turn:
+                b = float(a + max(turn - 0.05, 0.3))  # the next speaker gets a line of their own
+                heard = self.hear(s, audio, a, b, 0)
+        heard = heard or self.hear(s, audio, a, b)
+        prior = {k: (s.prior.get(k, 0) + v) * 0.6 for k, v in heard[4].items()}
+        return self.cue(s, a, b, final, who, heard), prior
+
+    def hear(self, s, audio, a, b, after=0.1):
+        samples = audio.samples(a - 0.1, b + after)
         peak = float(abs(samples).max()) or 1
-        text, lang, confidence, no_speech, chances = self.engine.run(samples * min(20, 0.7 / peak), s.language, s.prior)
-        prior = {k: (s.prior.get(k, 0) + v) * 0.6 for k, v in chances.items()}
-        text = clean(text, confidence, no_speech, b - a)
-        cue = {"type": "cue", "id": round(a * 100), "start": round(a, 2), "end": round(b, 2), "text": text, "final": final,
-               "info": f"{NAMES.get(lang, lang.upper())} → English" if lang != "en" else "English"}
-        return cue, prior
+        return self.engine.run(samples * min(20, 0.7 / peak), s.language, s.prior)
+
+    @staticmethod
+    def cue(s, a, b, final, who, heard):
+        text, lang, confidence, no_speech, _ = heard
+        return {"type": "cue", "id": round(a * 100), "start": round(a, 2), "end": round(b, 2), "final": final,
+                "text": clean(text, confidence, no_speech, b - a),
+                "speaker": None if who is None else f"{id(s)}:{who}",
+                "names": {f"{id(s)}:{i}": name for i, name in s.cast.names().items()} if s.cast else {},
+                "info": f"{NAMES.get(lang, lang.upper())} → English" if lang != "en" else "English"}
 
 
 def only_extension(connection, request):

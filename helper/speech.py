@@ -57,6 +57,20 @@ class Stretch:
             for i in range(want - n):
                 self.voice.append(self.detector(x[i * STEP:(i + 1) * STEP]))
 
+    def talking(self, a, b):
+        """(start, end) of every phrase between a and b, in seconds after a."""
+        i0, i1 = (max(0, int((x - self.start) * SEC)) for x in (a, b))
+        out, begun, quiet = [], None, 0
+        for i, p in enumerate(self.voice[i0:i1] + [0.0] * 5):
+            if p > 0.5:
+                begun, quiet = i if begun is None else begun, 0
+            elif begun is not None:
+                quiet += 1
+                if quiet == 5:
+                    out.append((begun / SEC, (i - 4) / SEC))
+                    begun = None
+        return out
+
 
 class Stream:
     """One video being watched."""
@@ -70,6 +84,8 @@ class Stream:
         self.rough_end = 0.0
         self.language = None      # set when the viewer chose one
         self.prior = {}
+        self.waiting = None       # words already shown whose speaker isn't known yet
+        self.cast = None          # who has spoken so far
 
     # ---- input ----
     def add(self, start, pcm, now):
@@ -104,6 +120,7 @@ class Stream:
             self.language, self.prior, self.done = new, {}, []
             if self.t is not None:
                 self.cursor = self.t - 1.5
+                self.waiting = None
 
     # ---- choosing work ----
     def finish(self, a, b):
@@ -124,7 +141,7 @@ class Stream:
                 self.cursor = b
 
     def next_job(self, now):
-        """(start, end, final, samples) of the next stretch to caption, or None."""
+        """(start, end, final, audio) of the next part to caption, or None."""
         if self.t is None:
             return None
         for _ in range(200):  # each round either returns or moves the cursor forward
@@ -160,9 +177,10 @@ class Stream:
             first = int(loud.argmax())
             begin = max(0, first - 7)
             a = c + begin / SEC
-            if begin > 30:  # silence before the speech needs no second look
+            if begin:  # step over the silence, or the cursor would stay stuck in front of it
                 self.finish(c, a)
-                continue
+                if begin > 30:
+                    continue
 
             urgent = a < self.t + 1.5
             low, high = (1.2, 5.0) if urgent else (2.0, 9.0)
@@ -175,11 +193,11 @@ class Stream:
                     cut = len(v) - first
             if cut is not None:
                 b = c + (first + cut) / SEC
-                return a, b, True, s.samples(a - 0.1, b + 0.1)
+                return a, b, True, s
             # The rest of the sentence hasn't been downloaded. Offer a rough version now.
             if urgent and s.end - a >= 1.0 and s.end - self.rough_end >= 0.8:
                 self.rough_end = s.end
-                return a, s.end, False, s.samples(a, s.end)
+                return a, s.end, False, s
             return None
         return None
 

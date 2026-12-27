@@ -3,7 +3,9 @@
 "use strict";
 const CaptionBox = (() => {
   const LANGS = { auto: "Auto-detect", ar: "Arabic", zh: "Chinese", nl: "Dutch", en: "English", fr: "French", de: "German", el: "Greek", he: "Hebrew", hi: "Hindi", id: "Indonesian", it: "Italian", ja: "Japanese", ko: "Korean", fa: "Persian", pl: "Polish", pt: "Portuguese", ru: "Russian", es: "Spanish", sv: "Swedish", tl: "Tagalog", th: "Thai", tr: "Turkish", uk: "Ukrainian", ur: "Urdu", vi: "Vietnamese" };
+  const COLORS = ["#7cc4ff", "#ffb27c", "#8fe3a0", "#f7a1d0", "#ffe07c", "#c3b1ff"];
   let host, els, saved = {};
+  const colors = new Map(); // voice -> colour
 
   // Styles are set property by property, which no site's security policy blocks.
   const el = (tag, style, props = {}) => {
@@ -124,7 +126,11 @@ const CaptionBox = (() => {
       seen.add(l.id);
       let n = els.lines.get(l.id);
       if (!n) { n = el("div", { margin: "0 0 6px" }); els.lines.set(l.id, n); }
-      if (n.textContent !== l.text) n.textContent = l.text;
+      const label = l.who ? l.who + ": " : "";
+      if (n.textContent !== label + l.text) {
+        if (l.who && !colors.has(l.voice)) colors.set(l.voice, COLORS[colors.size % COLORS.length]);
+        n.replaceChildren(...(label ? [el("strong", { color: colors.get(l.voice) }, { textContent: label })] : []), l.text);
+      }
       n.style.opacity = l === lines[lines.length - 1] ? "1" : "0.6";
       n.style.fontStyle = l.rough ? "italic" : "normal";
       const want = prev ? prev.nextSibling : els.text.firstChild;

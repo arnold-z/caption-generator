@@ -11,7 +11,7 @@ English captions for videos on YouTube, X, Instagram and other sites, in a float
    ./start.command
    ```
 
-   The first run installs what it needs and downloads a speech model (about 0.5 to 3 GB, depending on your Mac). Wait for `Ready`, and leave the window open while you watch.
+   The first run installs what it needs and downloads a speech model (about 0.5 to 3 GB, depending on your Mac) and a 28 MB model that tells voices apart. Wait for `Ready`, and leave the window open while you watch.
 
 2. **Load the extension.** In Firefox, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and pick `extension/manifest.json`.
 
@@ -25,6 +25,17 @@ Firefox removes temporary add-ons when it quits. See "Keep it installed" below.
 - **A− / A+** change the text size. **✕** turns captions off for that tab.
 - Text in *italics* is a rough version that will be corrected in a moment. You'll mostly see it on live streams.
 - If the language is guessed wrong, choose it from the menu. That also makes short clips more accurate.
+
+## Who is speaking
+
+Each line starts with a description of the voice: **Man**, **Woman** or **Child**, or **Speaker** when it isn't clear. When two voices fit the same description they become **Man 1** and **Man 2**, on earlier lines too. Each person keeps one colour, and a new speaker starts a new line.
+
+- The label is a guess from how the voice sounds, so it can be wrong about a person.
+- It works best with clear, separate voices. Very similar voices may be merged, and people talking over each other or loud music can add someone who isn't there.
+- Replies shorter than about half a second may join the line before or have no label.
+- On live streams, and right after you press play, the words appear first and the name follows.
+
+Voices are only compared within one video. Nothing about them is saved.
 
 ## Speed
 
@@ -67,7 +78,10 @@ Or use Firefox Developer Edition: set `xpinstall.signatures.required` to `false`
 | `extension/background.js` | Decodes the audio and talks to the helper |
 | `extension/overlay.js` | The floating box |
 | `helper/speech.py` | Finds speech and pauses, decides what to caption next |
+| `helper/speakers.py` | Tells voices apart and describes them |
 | `helper/engine.py` | Whisper on the Mac's GPU |
 | `helper/server.py` | Local connection on `127.0.0.1:47811`; only accepts Firefox extensions |
 
 `helper/silero_vad.onnx` is the Silero voice detector (MIT licence, github.com/snakers4/silero-vad).
+
+`helper/models/voice-kind.onnx` is CED-tiny, a sound classifier, and `voice-id.onnx` (downloaded on first start) is 3D-Speaker CAM++. Both come from the sherpa-onnx project: github.com/k2-fsa/sherpa-onnx.
