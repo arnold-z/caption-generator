@@ -4,6 +4,7 @@
 const CaptionBox = (() => {
   const LANGS = { auto: "Auto-detect", ar: "Arabic", zh: "Chinese", nl: "Dutch", en: "English", fr: "French", de: "German", el: "Greek", he: "Hebrew", hi: "Hindi", id: "Indonesian", it: "Italian", ja: "Japanese", ko: "Korean", fa: "Persian", pl: "Polish", pt: "Portuguese", ru: "Russian", es: "Spanish", sv: "Swedish", tl: "Tagalog", th: "Thai", tr: "Turkish", uk: "Ukrainian", ur: "Urdu", vi: "Vietnamese" };
   const COLORS = ["#7cc4ff", "#ffb27c", "#8fe3a0", "#f7a1d0", "#ffe07c", "#c3b1ff"];
+  const MIN_W = 260, MIN_H = 96;
   let host, els, saved = {};
   const colors = new Map(); // voice -> colour
 
@@ -22,7 +23,7 @@ const CaptionBox = (() => {
     host.popover = "manual";
     const root = host.attachShadow({ mode: "closed" });
 
-    const box = el("div", { display: "flex", "flex-direction": "column", width: "440px", height: "200px", "min-width": "260px", "min-height": "96px", "max-width": "96vw", "max-height": "90vh", resize: "both", overflow: "hidden", "box-sizing": "border-box", background: "rgba(15,17,21,.92)", color: "#fff", "border-radius": "12px", border: "1px solid rgba(255,255,255,.18)", "box-shadow": "0 8px 30px rgba(0,0,0,.45)", "font-family": FONT });
+    const box = el("div", { display: "flex", "flex-direction": "column", width: "440px", height: "200px", "min-width": MIN_W + "px", "min-height": MIN_H + "px", "max-width": "100vw", "max-height": "100vh", overflow: "hidden", "box-sizing": "border-box", background: "rgba(15,17,21,.92)", color: "#fff", "border-radius": "12px", border: "1px solid rgba(255,255,255,.18)", "box-shadow": "0 8px 30px rgba(0,0,0,.45)", "font-family": FONT });
     const bar = el("div", { display: "flex", "align-items": "center", gap: "6px", padding: "6px 6px 6px 12px", cursor: "grab", "user-select": "none", "touch-action": "none", "font-size": "12px", color: "#b6bcc8", flex: "none" });
     const info = el("span", { flex: "1", overflow: "hidden", "white-space": "nowrap", "text-overflow": "ellipsis" }, { textContent: "Captions" });
     const btn = (text, title, fn) => {
@@ -42,7 +43,7 @@ const CaptionBox = (() => {
     const status = el("div", { padding: "0 14px 10px", "font-size": "14px", "line-height": "1.4", color: "#ffd479", flex: "none", display: "none" });
     bar.append(info, select, btn("A−", "Smaller text", () => size(-2)), btn("A+", "Larger text", () => size(2)), btn("✕", "Turn captions off", () => send({ k: "off" })));
     box.append(bar, text, status);
-    root.append(box);
+    root.append(box, ...["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((edge) => handle(edge, box, text)));
     els = { box, bar, info, text, status, select, lines: new Map() };
 
     // Keep the site's own keyboard and click shortcuts from firing inside the box.
@@ -56,9 +57,45 @@ const CaptionBox = (() => {
     });
     bar.addEventListener("pointermove", (e) => { if (drag) place(e.clientX - drag.dx, e.clientY - drag.dy); });
     bar.addEventListener("pointerup", () => { if (drag) { drag = null; save(); } });
-    new ResizeObserver(() => { if (host.isConnected && box.offsetWidth) save(); }).observe(box);
     addEventListener("resize", () => { if (host.isConnected) place(saved.x, saved.y); });
     document.addEventListener("fullscreenchange", raise);
+  }
+
+  // An invisible strip along one edge, or a square on one corner, that resizes the box like a window.
+  function handle(edge, box, text) {
+    const n = edge.includes("n"), s = edge.includes("s"), e = edge.includes("e"), w = edge.includes("w");
+    const corner = edge.length === 2, near = corner ? "-6px" : "-5px", thick = corner ? "16px" : "9px";
+    const grip = el("div", {
+      position: "absolute", "touch-action": "none", cursor: edge + "-resize",
+      top: s ? "auto" : n ? near : "10px", bottom: n ? "auto" : s ? near : "10px",
+      left: e ? "auto" : w ? near : "10px", right: w ? "auto" : e ? near : "10px",
+      ...(n || s ? { height: thick } : {}), ...(e || w ? { width: thick } : {}),
+    });
+    let from = null;
+    grip.addEventListener("pointerdown", (ev) => {
+      if (ev.button) return;
+      const r = box.getBoundingClientRect();
+      from = { x: ev.clientX, y: ev.clientY, l: r.left, t: r.top, r: r.right, b: r.bottom, pinned: text.scrollHeight - text.scrollTop - text.clientHeight < 40 };
+      grip.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+    });
+    grip.addEventListener("pointermove", (ev) => {
+      if (!from) return;
+      const dx = ev.clientX - from.x, dy = ev.clientY - from.y;
+      // The opposite edge stays where it is; the dragged one stops at the window's edge.
+      const l = w ? Math.max(0, Math.min(from.l + dx, from.r - MIN_W)) : from.l;
+      const t = n ? Math.max(0, Math.min(from.t + dy, from.b - MIN_H)) : from.t;
+      const r = e ? Math.min(innerWidth, Math.max(from.r + dx, from.l + MIN_W)) : from.r;
+      const b = s ? Math.min(innerHeight, Math.max(from.b + dy, from.t + MIN_H)) : from.b;
+      saved.w = r - l; saved.h = b - t;
+      box.style.width = saved.w + "px"; box.style.height = saved.h + "px";
+      place(l, t);
+      if (from.pinned) text.scrollTop = text.scrollHeight;
+    });
+    const end = () => { if (from) { from = null; save(); } };
+    grip.addEventListener("pointerup", end);
+    grip.addEventListener("pointercancel", end);
+    return grip;
   }
 
   let saveTimer;
@@ -66,7 +103,6 @@ const CaptionBox = (() => {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       if (!host.isConnected) return;
-      saved.w = els.box.offsetWidth; saved.h = els.box.offsetHeight;
       browser.storage.local.set({ box: saved });
     }, 400);
   }
@@ -95,7 +131,7 @@ const CaptionBox = (() => {
     try { if (host.matches(":popover-open")) host.hidePopover(); host.showPopover(); } catch { /* still visible as a fixed box */ }
     place(saved.x, saved.y);
   }
-  let send = () => {}, wanted = false;
+  let send = () => {}, wanted = false, ready = false;
 
   async function toggle(on, lang, post) {
     wanted = on;
@@ -106,15 +142,16 @@ const CaptionBox = (() => {
       saved = (await browser.storage.local.get("box")).box || {};
       if (saved.w) { els.box.style.width = saved.w + "px"; els.box.style.height = saved.h + "px"; }
       els.text.style.fontSize = (saved.font || 18) + "px";
+      ready = true;
     }
-    if (wanted && !host.isConnected) {
+    if (ready && wanted && !host.isConnected) {
       if (!document.documentElement) await new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true }));
       raise();
     }
   }
 
   function show({ status, info, lines }) {
-    if (!els || !wanted) return;
+    if (!ready || !wanted) return; // until its saved place and size are known
     if (!host.isConnected) raise(); // the site rebuilt its page
     els.status.textContent = status || "";
     els.status.style.display = status ? "block" : "none";

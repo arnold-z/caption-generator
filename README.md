@@ -21,7 +21,7 @@ Firefox removes temporary add-ons when it quits. See "Keep it installed" below.
 
 ## The caption box
 
-- Drag it by its top bar and resize it from the bottom-right corner. Its place and size are remembered.
+- Drag it by its top bar, and resize it from any edge or corner, like a window. Its place and size are remembered.
 - **A− / A+** change the text size. **✕** turns captions off for that tab.
 - Text in *italics* is a rough version that will be corrected in a moment. You'll mostly see it on live streams.
 - If the language is guessed wrong, choose it from the menu. That also makes short clips more accurate.

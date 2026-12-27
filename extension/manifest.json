@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Live English Captions",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Shows English captions for any video, translated on your own Mac.",
   "browser_specific_settings": {
     "gecko": {
