@@ -22,6 +22,7 @@ Firefox removes temporary add-ons when it quits. See "Keep it installed" below.
 ## The caption box
 
 - Drag it by its top bar, and resize it from any edge or corner, like a window. Its place and size are remembered.
+- **–** shrinks it to a small blue button. Drag that anywhere, and click it to bring the captions back, in fullscreen too. **Alt+Shift+M** (Option+Shift+M) does the same from the keyboard.
 - **A− / A+** change the text size. **✕** turns captions off for that tab.
 - Text in *italics* is a rough version that will be corrected in a moment. You'll mostly see it on live streams.
 - If the language is guessed wrong, choose it from the menu. That also makes short clips more accurate.
@@ -52,7 +53,7 @@ The helper picks a model from your chip and memory, times it, and drops to a sma
 
 - Copy-protected video (Netflix, Disney+ and similar) can't be read.
 - Video calls and other direct live connections aren't supported.
-- Some sites make the bare video fullscreen instead of the player around it. The box still shows there, but its buttons can't be clicked; use the keyboard shortcut.
+- In fullscreen, the box can't be clicked when the player is embedded from another site or uses Firefox's own video controls. The keyboard shortcuts still work there.
 - Song lyrics, heavy background music and people talking over each other give poor results.
 
 ## Keep it installed

@@ -21,6 +21,12 @@ browser.browserAction.onClicked.addListener((info) => {
   badge(info.id, t.on);
   sendState(t);
 });
+browser.commands.onCommand.addListener(async (name) => {
+  if (name !== "minimize") return;
+  const [active] = await browser.tabs.query({ active: true, currentWindow: true });
+  const t = active && tabs.get(active.id);
+  if (t?.on) t.frames.get(0)?.port.postMessage({ k: "minimize" });
+});
 function badge(id, on) {
   browser.browserAction.setBadgeBackgroundColor({ color: "#16a34a", tabId: id }).catch(() => {});
   browser.browserAction.setBadgeText({ text: on ? "ON" : "", tabId: id }).catch(() => {});

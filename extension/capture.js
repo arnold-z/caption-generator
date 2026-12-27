@@ -50,6 +50,7 @@
         clearInterval(timer);
         if (on) { timer = setInterval(tick, 200); tick(); } else { session = null; video = null; sent = ""; }
       } else if (m.k === "show" && window === top) CaptionBox.show(m);
+      else if (m.k === "minimize") CaptionBox.flip();
       else if (session && m.key === session.key) {
         if (m.k === "cue") { Object.assign(session.names, m.cue.names); addCue(m.cue); }
         else if (m.k === "status") { session.status = m.text; session.info = m.info || session.info; }

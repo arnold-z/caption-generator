@@ -4,7 +4,7 @@
 const CaptionBox = (() => {
   const LANGS = { auto: "Auto-detect", ar: "Arabic", zh: "Chinese", nl: "Dutch", en: "English", fr: "French", de: "German", el: "Greek", he: "Hebrew", hi: "Hindi", id: "Indonesian", it: "Italian", ja: "Japanese", ko: "Korean", fa: "Persian", pl: "Polish", pt: "Portuguese", ru: "Russian", es: "Spanish", sv: "Swedish", tl: "Tagalog", th: "Thai", tr: "Turkish", uk: "Ukrainian", ur: "Urdu", vi: "Vietnamese" };
   const COLORS = ["#7cc4ff", "#ffb27c", "#8fe3a0", "#f7a1d0", "#ffe07c", "#c3b1ff"];
-  const MIN_W = 260, MIN_H = 96;
+  const MIN_W = 290, MIN_H = 96;
   let host, els, saved = {};
   const colors = new Map(); // voice -> colour
 
@@ -41,10 +41,12 @@ const CaptionBox = (() => {
     const text = el("div", { flex: "1", overflow: "auto", padding: "0 14px 12px", "line-height": "1.4", "overscroll-behavior": "contain", "scrollbar-width": "thin", "scrollbar-color": "#555 transparent" });
     text.setAttribute("aria-live", "off");
     const status = el("div", { padding: "0 14px 10px", "font-size": "14px", "line-height": "1.4", color: "#ffd479", flex: "none", display: "none" });
-    bar.append(info, select, btn("A−", "Smaller text", () => size(-2)), btn("A+", "Larger text", () => size(2)), btn("✕", "Turn captions off", () => send({ k: "off" })));
+    bar.append(info, select, btn("A−", "Smaller text", () => size(-2)), btn("A+", "Larger text", () => size(2)), btn("–", "Minimize to a small button (Alt+Shift+M)", () => minimize(true)), btn("✕", "Turn captions off", () => send({ k: "off" })));
     box.append(bar, text, status);
-    root.append(box, ...["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((edge) => handle(edge, box, text)));
-    els = { box, bar, info, text, status, select, lines: new Map() };
+    const grips = ["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((edge) => handle(edge, box, text));
+    const logo = logoButton();
+    root.append(box, ...grips, logo);
+    els = { box, grips, logo, bar, info, text, status, select, lines: new Map() };
 
     // Keep the site's own keyboard and click shortcuts from firing inside the box.
     for (const type of ["click", "dblclick", "mousedown", "pointerdown", "keydown", "keyup", "wheel"]) host.addEventListener(type, (e) => e.stopPropagation());
@@ -53,12 +55,86 @@ const CaptionBox = (() => {
       if (e.target !== bar && e.target !== info) return;
       const r = box.getBoundingClientRect();
       drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
-      bar.setPointerCapture(e.pointerId);
+      capture(bar, e);
     });
     bar.addEventListener("pointermove", (e) => { if (drag) place(e.clientX - drag.dx, e.clientY - drag.dy); });
     bar.addEventListener("pointerup", () => { if (drag) { drag = null; save(); } });
-    addEventListener("resize", () => { if (host.isConnected) place(saved.x, saved.y); });
+    addEventListener("resize", () => { if (host.isConnected) restorePlace(); });
     document.addEventListener("fullscreenchange", raise);
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "mousedown", "mouseup", "click", "dblclick"]) addEventListener(type, relay, true);
+  }
+
+  // Keeps a drag going when the pointer leaves the element.
+  function capture(n, e) { try { n.setPointerCapture(e.pointerId); } catch { /* relay() follows it instead */ } }
+
+  // What the box shrinks to: drag it anywhere, click it to get the captions back.
+  function logoButton() {
+    const logo = el("button", { display: "none", width: "44px", height: "44px", padding: "0", border: "1px solid rgba(255,255,255,.35)", "border-radius": "12px", background: "#2563eb", "box-shadow": "0 3px 12px rgba(0,0,0,.45)", cursor: "pointer", opacity: "0.85", "touch-action": "none", "line-height": "0" }, { title: "Show captions (drag to move)" });
+    logo.setAttribute("aria-label", "Show captions");
+    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+    for (const [k, v] of Object.entries({ viewBox: "6 14 36 24", width: 32, height: 22, fill: "#fff", "aria-hidden": "true" })) svg.setAttribute(k, v);
+    svg.style.setProperty("pointer-events", "none");
+    for (const [x, y, width] of [[10, 20, 16], [29, 20, 9], [10, 29, 9], [22, 29, 16]]) {
+      const r = document.createElementNS(NS, "rect");
+      for (const [k, v] of Object.entries({ x, y, width, height: 4, rx: 2 })) r.setAttribute(k, v);
+      svg.append(r);
+    }
+    logo.append(svg);
+    let from = null, moved = false;
+    logo.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      const r = logo.getBoundingClientRect();
+      from = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top };
+      moved = false;
+      capture(logo, e);
+    });
+    logo.addEventListener("pointermove", (e) => {
+      if (!from) return;
+      moved = moved || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 4; // a shaky click is still a click
+      if (moved) place(e.clientX - from.dx, e.clientY - from.dy);
+    });
+    const end = () => { if (from && moved) save(); from = null; };
+    logo.addEventListener("pointerup", end);
+    logo.addEventListener("pointercancel", end);
+    logo.addEventListener("click", () => { if (!moved) minimize(false); moved = false; });
+    return logo;
+  }
+
+  function minimize(on) {
+    if (on && saved.mx === undefined) { // the first time, shrink to the corner the button was in
+      const r = els.box.getBoundingClientRect();
+      saved.mx = r.right - 44; saved.my = r.top;
+    }
+    saved.min = on;
+    showParts();
+    restorePlace();
+    if (!on) els.text.scrollTop = els.text.scrollHeight;
+    save();
+  }
+  function showParts() {
+    els.box.style.display = saved.min ? "none" : "flex";
+    for (const g of els.grips) g.style.display = saved.min ? "none" : "block";
+    els.logo.style.display = saved.min ? "block" : "none";
+  }
+
+  // When a site makes the bare <video> fullscreen, Firefox shows the box but sends its
+  // clicks to the video. Catch those and pass them to the part under the pointer.
+  // (With Firefox's own video controls on, even this sees nothing: Alt+Shift+M still works.)
+  let held = null;
+  function relay(e) {
+    if (!host?.isConnected || !e.isTrusted || document.fullscreenElement?.localName !== "video") return;
+    const over = (n) => { const r = n.getBoundingClientRect(); return r.width && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom; };
+    const buttons = [...els.bar.querySelectorAll("button")];
+    const part = held || [els.logo, ...buttons, ...[...els.grips].reverse(), els.bar, els.box].find(over);
+    if (!part) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    if (e.type === "click") { if (part === els.logo || buttons.includes(part)) part.click(); return; }
+    if (!e.type.startsWith("pointer")) return;
+    if (e.type === "pointerdown") held = part;
+    part.dispatchEvent(new PointerEvent(e.type, { clientX: e.clientX, clientY: e.clientY, button: e.button, buttons: e.buttons, pointerId: e.pointerId }));
+    // Let go only after the click that follows, so it reaches the same part.
+    if (e.type === "pointerup" || e.type === "pointercancel") setTimeout(() => { held = null; }, 0);
   }
 
   // An invisible strip along one edge, or a square on one corner, that resizes the box like a window.
@@ -76,7 +152,7 @@ const CaptionBox = (() => {
       if (ev.button) return;
       const r = box.getBoundingClientRect();
       from = { x: ev.clientX, y: ev.clientY, l: r.left, t: r.top, r: r.right, b: r.bottom, pinned: text.scrollHeight - text.scrollTop - text.clientHeight < 40 };
-      grip.setPointerCapture(ev.pointerId);
+      capture(grip, ev);
       ev.preventDefault();
     });
     grip.addEventListener("pointermove", (ev) => {
@@ -107,13 +183,15 @@ const CaptionBox = (() => {
     }, 400);
   }
   function place(x, y) {
-    const w = els.box.offsetWidth || 440, h = els.box.offsetHeight || 200;
+    const shown = saved.min ? els.logo : els.box;
+    const w = shown.offsetWidth || 440, h = shown.offsetHeight || 200;
     x = Math.max(0, Math.min(x ?? innerWidth - w - 24, innerWidth - w));
     y = Math.max(0, Math.min(y ?? innerHeight - h - 24, innerHeight - h));
-    saved.x = x; saved.y = y;
+    if (saved.min) { saved.mx = x; saved.my = y; } else { saved.x = x; saved.y = y; }
     host.style.setProperty("left", x + "px", "important");
     host.style.setProperty("top", y + "px", "important");
   }
+  function restorePlace() { saved.min ? place(saved.mx, saved.my) : place(saved.x, saved.y); }
   function size(d) {
     saved.font = Math.max(12, Math.min(44, (saved.font || 18) + d));
     els.text.style.fontSize = saved.font + "px";
@@ -122,26 +200,31 @@ const CaptionBox = (() => {
   }
   // Re-entering the top layer puts the box above whatever just went fullscreen.
   // Firefox ignores clicks outside the fullscreen element, so the box moves inside it.
-  // A bare <video> or <iframe> can't hold it: there the box still shows, without clicks.
+  // A bare <video> or <iframe> can't hold it: see relay().
   function raise() {
     if (!host || !wanted) return;
     const full = document.fullscreenElement;
     const home = full && !/^(video|iframe|canvas|img)$/i.test(full.localName) ? full : document.documentElement;
     if (host.parentNode !== home) home.append(host);
     try { if (host.matches(":popover-open")) host.hidePopover(); host.showPopover(); } catch { /* still visible as a fixed box */ }
-    place(saved.x, saved.y);
+    restorePlace();
   }
   let send = () => {}, wanted = false, ready = false;
 
   async function toggle(on, lang, post) {
     wanted = on;
-    if (!on) { host?.remove(); return; }
+    if (!on) {
+      if (ready && saved.min) { saved.min = false; showParts(); browser.storage.local.set({ box: saved }); } // turning captions on again shows them
+      host?.remove();
+      return;
+    }
     if (!host) {
       send = post;
       build(lang);
       saved = (await browser.storage.local.get("box")).box || {};
       if (saved.w) { els.box.style.width = saved.w + "px"; els.box.style.height = saved.h + "px"; }
       els.text.style.fontSize = (saved.font || 18) + "px";
+      showParts();
       ready = true;
     }
     if (ready && wanted && !host.isConnected) {
@@ -177,5 +260,6 @@ const CaptionBox = (() => {
     for (const [id, n] of els.lines) if (!seen.has(id)) { n.remove(); els.lines.delete(id); }
     if (pinned) els.text.scrollTop = els.text.scrollHeight;
   }
-  return { toggle, show };
+  const flip = () => { if (ready && wanted) minimize(!saved.min); };
+  return { toggle, show, flip };
 })();
