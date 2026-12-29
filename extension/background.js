@@ -78,6 +78,7 @@ function closeSession(t) { t.session?.close(); t.session = null; }
 
 class Session {
   constructor(port, { key, direct }) {
+    this.tab = port.sender.tab.id;
     this.port = port; this.key = key; this.direct = direct;
     this.queue = Promise.resolve();
     this.connect();
@@ -92,6 +93,7 @@ class Session {
     ws.onopen = () => {
       this.send({ type: "lang", lang });
       if (this.last) this.send(this.last);
+      this.title = null; this.titleAt = 0; // a new connection needs it again
       this.toFrame({ k: "resend" });
       if (this.direct) this.loadDirect();
     };
@@ -152,6 +154,15 @@ class Session {
   tick({ t, paused, duration }) {
     this.last = { type: "tick", t, paused, duration };
     this.send(this.last);
+    this.sendTitle();
+  }
+  // The title tells the translator what the video is about, and often holds the names.
+  async sendTitle() {
+    if (this.ws?.readyState !== 1 || Date.now() < (this.titleAt || 0)) return;
+    this.titleAt = Date.now() + 2000;
+    const { title = "" } = await browser.tabs.get(this.tab).catch(() => ({}));
+    const topic = title.replace(/^\(\d+\+?\)\s*/, "").replace(/\s*[-–—|/•]\s*(YouTube|X|Twitter|Instagram|TikTok)$/i, "").trim();
+    if (topic !== this.title) { this.title = topic; this.send({ type: "about", title: topic }); }
   }
   close() { this.closed = true; this.ws?.close(); }
 }

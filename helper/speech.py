@@ -6,6 +6,8 @@ from pathlib import Path
 import numpy as np
 import onnxruntime
 
+from japanese import Conversation
+
 RATE = 16000
 STEP = 512                 # samples per speech decision
 SEC = RATE / STEP          # decisions per second
@@ -85,6 +87,7 @@ class Stream:
         self.language = None      # set when the viewer chose one
         self.prior = {}
         self.waiting = None       # words already shown whose speaker isn't known yet
+        self.talk = Conversation()
         self.cast = None          # who has spoken so far
 
     # ---- input ----
@@ -110,6 +113,7 @@ class Stream:
         if jumped:
             self.cursor = t - 1.5
             self.rough_end = 0
+            self.drop_sentence()
         elif t - self.cursor > BEHIND:
             self.cursor = t - 0.5
         self.skip_done()
@@ -121,6 +125,14 @@ class Stream:
             if self.t is not None:
                 self.cursor = self.t - 1.5
                 self.waiting = None
+                self.talk.reset()
+
+    def drop_sentence(self):
+        """After a jump, a sentence still being put together is forgotten, and heard again if needed."""
+        held = self.talk.reset()
+        if held:
+            a, b = held["start"], held["end"]
+            self.done = [p for x, y in self.done for p in ((x, min(y, a)), (max(x, b), y)) if p[1] - p[0] > 0.01]
 
     # ---- choosing work ----
     def finish(self, a, b):
@@ -222,7 +234,7 @@ class Stream:
 
 
 BOILERPLATE = re.compile(r"(amara\.org|subtitles? by|subtitled by|transcri(bed|ption) by|translated by)", re.I)
-SIGNOFF = re.compile(r"^(thanks?( you)?( (so|very) much)?( for (watching|viewing).*)?|please subscribe.*|bye\.?|\W*)[.!]*$", re.I)
+SIGNOFF = re.compile(r"^(thanks?( you)?( (so|very) much)?( for (watching|viewing).*)?|please subscribe.*|(最後まで)?ご(視聴|清聴)(いただき)?(まして)?(、)?(本当に)?ありがとうございま(した|す)|チャンネル登録.*|bye\.?|\W*)[.!。！]*$", re.I)
 
 
 def clean(text, confidence, no_speech, seconds):
@@ -234,7 +246,7 @@ def clean(text, confidence, no_speech, seconds):
         return ""
     if SIGNOFF.match(text) and (no_speech > 0.3 or seconds > 4):
         return ""
-    if len(text) > 40 and len(text) / len(zlib.compress(text.encode())) > 2.2:
+    if len(text) > 40 and len(text.encode()) / len(zlib.compress(text.encode())) > 2.4:
         m = re.match(r"(.{3,80}?)(?:[\s,.!?]*\1){2,}", text)
         return m.group(1).strip() if m else ""
     return text

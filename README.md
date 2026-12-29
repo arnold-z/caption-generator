@@ -38,6 +38,31 @@ Each line starts with a description of the voice: **Man**, **Woman** or **Child*
 
 Voices are only compared within one video. Nothing about them is saved.
 
+## Japanese
+
+Japanese is translated in two steps. Whisper large-v3-turbo writes down what was said, then PLaMo 3 Translate turns it into English. It works on whole sentences and sees the few lines before, the video's title and your list of names. That helps with subjects that Japanese leaves out and with words that sound alike.
+
+The first start downloads about 4 GB for this. The model for other languages loads the first time you play one.
+
+**Names.** Make a file called `names.txt` in this folder with one name per line. Changes apply right away:
+
+```
+中井亜美 = Ami Nakai
+坂本花織 = Kaori Sakamoto
+```
+
+**Compare or adjust:**
+
+```
+./start.command --log              # print the Japanese it heard above each translation
+./start.command --japanese off     # the old way: Whisper alone
+./start.command --japanese 0.8b    # smaller, faster translator
+```
+
+With `--log` you can tell a hearing mistake (the Japanese is wrong) from a translation mistake (only the English is wrong).
+
+PLaMo is under the PLaMo Community License: free for personal and non-commercial use, while commercial use needs registration or a separate license. Its tokenizer runs code from the publisher's Hugging Face page (`pfnet`).
+
 ## Speed
 
 Players download audio before you hear it. The extension reads that downloaded audio, so captions are usually ready before the words are spoken. You wait only for the first line after pressing play or skipping, and on live streams, where there is little or nothing downloaded ahead.
@@ -79,6 +104,7 @@ Or use Firefox Developer Edition: set `xpinstall.signatures.required` to `false`
 | `extension/background.js` | Decodes the audio and talks to the helper |
 | `extension/overlay.js` | The floating box |
 | `helper/speech.py` | Finds speech and pauses, decides what to caption next |
+| `helper/japanese.py` | Joins Japanese sentences and translates them with context |
 | `helper/speakers.py` | Tells voices apart and describes them |
 | `helper/engine.py` | Whisper on the Mac's GPU |
 | `helper/server.py` | Local connection on `127.0.0.1:47811`; only accepts Firefox extensions |
