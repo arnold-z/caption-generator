@@ -11,6 +11,7 @@ MODELS = {  # best first
     "small": "mlx-community/whisper-small-mlx",
     "base": "mlx-community/whisper-base-mlx",
 }
+SCRIBE = "mlx-community/whisper-large-v3-turbo"  # writes speech down best for its speed, but can't translate
 ORDER = list(MODELS)
 TOO_SLOW = 0.7  # seconds to listen to a 15 s stretch before a smaller model is chosen
 
@@ -30,39 +31,23 @@ def pick_model():
     return "medium"
 
 
-class Engine:
-    """Every method must be called from the same thread: MLX ties its GPU stream to it."""
+class Whisper:
+    """One loaded Whisper model."""
 
-    def __init__(self, choice="auto", report=print):
-        self.choice, self.report, self.name = choice, report, None
-
-    def load(self):
-        name = pick_model() if self.choice == "auto" else self.choice
-        while True:
-            self.report(f"Loading the {name} speech model (the first time, this is a large download)...")
-            seconds = self._load(name)
-            print(f"{name}: hears 15 s of audio in {seconds:.2f} s", flush=True)
-            smaller = ORDER.index(name) + 1 if name in ORDER else len(ORDER)
-            if self.choice != "auto" or seconds < TOO_SLOW or smaller >= len(ORDER):
-                break
-            name = ORDER[smaller]
-        self.name = name
-
-    def _load(self, name):
+    def __init__(self, name):
         import mlx.core as mx
         from mlx_whisper import audio, decoding, load_models
 
         self.mx, self.audio, self.decoding = mx, audio, decoding
-        self.model = None
         self.dtype = mx.float16
         self.model = load_models.load_model(MODELS.get(name, name), self.dtype)
         self.positions = self.model.encoder._positional_embedding
-        self.run(np.zeros(RATE * 14, np.float32), "en")  # warm-up
+        self.write(self.listen(np.zeros(RATE * 14, np.float32)), "en", "transcribe", 14)  # warm-up
         start = time.perf_counter()
-        mx.eval(self._listen(np.random.default_rng(0).normal(0, 0.05, RATE * 14).astype(np.float32)))
-        return time.perf_counter() - start
+        mx.eval(self.listen(np.random.default_rng(0).normal(0, 0.05, RATE * 14).astype(np.float32)))
+        self.seconds = time.perf_counter() - start
 
-    def _listen(self, samples):
+    def listen(self, samples):
         # Whisper normally pads everything to 30 s. Giving it a shorter window makes
         # each caption two to three times faster with nearly the same result.
         frames = next(n for n in (512, 768, 1500) if n * 320 >= min(len(samples), 1500 * 320))
@@ -72,22 +57,74 @@ class Engine:
         mel = self.audio.log_mel_spectrogram(padded, n_mels=self.model.dims.n_mels)
         return self.model.encoder(mel[None].astype(self.dtype))
 
-    def run(self, samples, language=None, prior=None):
-        """Returns (English text, language, confidence, no-speech chance, language chances)."""
-        heard = self._listen(samples)
+    def languages(self, heard):
+        return self.decoding.detect_language(self.model, heard)[1][0]
+
+    def write(self, heard, language, task, seconds, hint=""):
+        """Returns (text, confidence, no-speech chance)."""
+        r = self.decoding.decode(self.model, heard, self.decoding.DecodingOptions(
+            task=task, language=language, prompt=hint or None,
+            without_timestamps=True, fp16=self.dtype == self.mx.float16,
+            sample_len=min(200, 20 + int(seconds * 12)),  # stops runaway repetition
+        ))
+        r = r[0] if isinstance(r, list) else r
+        return r.text.strip(), r.avg_logprob, r.no_speech_prob
+
+
+class Engine:
+    """Every method must be called from the same thread: MLX ties its GPU stream to it."""
+
+    def __init__(self, choice="auto", report=print, japanese="2b"):
+        self.choice, self.report, self.name = choice, report, None
+        self.japanese = japanese        # which Japanese translator, or None for Whisper alone
+        self.scribe = self.translate = self.direct = None
+
+    def load(self):
+        if self.japanese:
+            try:
+                self.report("Loading the Japanese models (the first time, about 4 GB to download)...")
+                from japanese import Translator
+                self.scribe = Whisper(SCRIBE)
+                self.translate = Translator(self.japanese)
+                print(f"Whisper Turbo: hears 15 s of audio in {self.scribe.seconds:.2f} s", flush=True)
+                self.name = "Turbo + PLaMo for Japanese"
+                return  # the model for other languages loads when one is heard
+            except Exception as e:
+                self.scribe = self.translate = None
+                print(f"Two-step Japanese is off, using Whisper alone: {e}", flush=True)
+        self.load_direct()
+
+    def load_direct(self):
+        name = pick_model() if self.choice == "auto" else self.choice
+        while True:
+            self.report(f"Loading the {name} speech model (the first time, this is a large download)...")
+            self.direct = None
+            self.direct = Whisper(name)
+            print(f"{name}: hears 15 s of audio in {self.direct.seconds:.2f} s", flush=True)
+            smaller = ORDER.index(name) + 1 if name in ORDER else len(ORDER)
+            if self.choice != "auto" or self.direct.seconds < TOO_SLOW or smaller >= len(ORDER):
+                break
+            name = ORDER[smaller]
+        self.name = self.name or name
+
+    def run(self, samples, language=None, prior=None, hint=""):
+        """Returns (text, language, confidence, no-speech chance, language chances).
+
+        The text is English, except that Japanese stays Japanese when there is a translator for it.
+        """
+        seconds = len(samples) / RATE
+        model = self.scribe or self.direct
+        heard = model.listen(samples)
         chances = {}
         if not language:
-            _, found = self.decoding.detect_language(self.model, heard)
-            chances = found[0]
+            chances = model.languages(heard)
             blend = {k: v + (prior or {}).get(k, 0) for k, v in chances.items()}
             language = max(blend, key=blend.get)
-        options = self.decoding.DecodingOptions(
-            task="transcribe" if language == "en" else "translate",
-            language=language,
-            without_timestamps=True,
-            fp16=self.dtype == self.mx.float16,
-            sample_len=min(200, 20 + int(len(samples) / RATE * 12)),  # stops runaway repetition
-        )
-        r = self.decoding.decode(self.model, heard, options)
-        r = r[0] if isinstance(r, list) else r
-        return r.text.strip(), language, r.avg_logprob, r.no_speech_prob, chances
+        if self.scribe and language not in ("ja", "en"):
+            if not self.direct:
+                self.load_direct()
+            model, heard = self.direct, self.direct.listen(samples)
+        write_down = language == "en" or language == "ja" and self.translate
+        text, confidence, no_speech = model.write(heard, language, "transcribe" if write_down else "translate",
+                                                  seconds, hint if language == "ja" and self.translate else "")
+        return text, language, confidence, no_speech, chances
