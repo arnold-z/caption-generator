@@ -40,7 +40,7 @@ Voices are only compared within one video. Nothing about them is saved.
 
 ## Japanese
 
-Japanese is translated in two steps. Whisper large-v3-turbo writes down what was said, then PLaMo 3 Translate turns it into English. It works on whole sentences and sees the few lines before, the video's title and your list of names. That helps with subjects that Japanese leaves out and with words that sound alike.
+Japanese is translated in two steps. Whisper large-v3-turbo writes down what was said, then PLaMo 3 Translate turns it into English. It works on whole sentences and sees the few lines before, the video's title and your list of names. That helps with subjects that Japanese leaves out and with words that sound alike. Two-step is off by default and is turned on with --japanese 2b.
 
 The first start downloads about 4 GB for this. The model for other languages loads the first time you play one.
 
@@ -54,8 +54,7 @@ The first start downloads about 4 GB for this. The model for other languages loa
 **Compare or adjust:**
 
 ```
-./start.command --log              # print the Japanese it heard above each translation
-./start.command --japanese off     # the old way: Whisper alone
+./start.command --japanese 2b --log              # print the Japanese it heard above each translation
 ./start.command --japanese 0.8b    # smaller, faster translator
 ```
 

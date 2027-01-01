@@ -160,7 +160,7 @@ class Helper:
         """Adds what was just heard to the sentence in progress; returns captions that are complete."""
         text = clean(heard[0], heard[2], heard[3], b - a)
         piece = {"start": a, "end": b, "who": who, "source": text}
-        if not text or text in s.talk.title:  # nothing said, or Whisper repeating its hint
+        if not text or (text in s.talk.title and heard[3] > 0.3):  # nothing said, or Whisper repeating its hint
             return []
         cues = []
         if s.talk.continues(piece):
@@ -231,8 +231,8 @@ async def main(engine, log=False):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model", default="auto", help="auto, " + ", ".join(MODELS) + ", or a Hugging Face MLX Whisper repo")
-    p.add_argument("--japanese", default="2b", choices=["2b", "0.8b", "off"],
-                   help="translator for Japanese: 2b (default), 0.8b (faster), or off to use Whisper alone")
+    p.add_argument("--japanese", default="off", choices=["2b", "0.8b", "off"],
+                   help="two-step Japanese translator: off (default, Whisper alone), 2b, or 0.8b (faster)")
     p.add_argument("--log", action="store_true", help="print the Japanese that was heard above each translation")
     args = p.parse_args()
     try:

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Starts the caption helper. Double-click it, or run ./start.command in Terminal.
 # Pick a model yourself with: ./start.command --model small   (base, small, medium, large)
-# Japanese the old way:         ./start.command --japanese off
+# Better Japanese, in two steps: ./start.command --japanese 2b
 set -euo pipefail
 cd "$(dirname "$0")"
 
